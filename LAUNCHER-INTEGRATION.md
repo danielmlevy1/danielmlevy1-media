@@ -1,44 +1,53 @@
 # LAUNCHER-INTEGRATION.md — the shared contract
 
 **This is the single source of truth for how the personal-apps suite fits together.**
-Every session — the launcher/integration session **and** each app's own session (Holdings,
-Travel/Wayfare, Tax, Insurance) — should read this first and keep it accurate. If your app changes
-something covered here, update this file (in every repo) in the same change.
+Every session — the launcher/integration session **and** each app's own session (Travel/Wayfare,
+Tax (with Entities & Deals), Insurance, Recipes, Media, Money) — should read this first and keep it
+accurate. If your app changes something covered here, update this file in the same change.
 
-Canonical copy lives in `launcher-site`; an identical copy is committed into each app repo.
+**One master copy (2026-12):** the master is `suite/LAUNCHER-INTEGRATION.md` in the public
+`danielmlevy1/assistant-kit` repo (public so every repo's CI can read it; every app already uses the
+kit). Each repo commits an identical copy, and each repo's CI runs the kit's `suite/check-shared.sh`,
+which fails when a copy differs from the master (it checks the shared `auth-handoff.tsx` too). To change
+the contract: edit the master in assistant-kit and merge, then in each repo run
+`curl -fsSL https://raw.githubusercontent.com/danielmlevy1/assistant-kit/main/suite/check-shared.sh | bash -s -- --fix`
+and commit. Never edit a repo's copy on its own.
 
 ---
 
 ## 1. The system at a glance
 
 ```
-  You ─► Portal (launcher)  ──────────────────────────────────────────┐
-         │  home.* / launcher-site-nu.vercel.app                       │
-         │  embeds <app-agent scope="all">  (the ORCHESTRATOR)         │
-         │                                                             │
-         ├─ plan → delegate → collect → confirm → synthesize           │
-         │        │                                                    │
-         ▼        ▼                                                    ▼
-   Firebase   SUB-AGENTS (one per app)                          Each APP (own site)
-   (shared)   • Holdings: its own /api/agent-task               • embeds <app-agent scope="X">
-              • Travel/Tax/Insurance: the generic sub-agent        (its own in-app agent)
-                on the proxy (/api/agent-task?app=X)             • SSO: portal tile hands off
-                                                                   your token → you're signed in
+  You ─► Launcher (www.daniellevy.app)        Each APP (same site, /<app>)
+         │  <app-agent scope="all">             │  <app-agent scope="X">  (same assistant)
+         │                                      │  SSO: one sign-in for the whole suite
+         └──────────────┬───────────────────────┘
+                        ▼
+      THE ONE ASSISTANT  (proxy POST /api/assistant; also the claude.ai "My Apps" connector, /mcp)
+        one Claude tool loop, one memory, one action log, confirm card + Undo
+                        │  typed tools, named <app>__<tool>
+       ┌────────────────┼──────────────────────────┬──────────────────────────┐
+       ▼                ▼                          ▼                          ▼
+   App tool routes   Tools in the proxy         Money (read-only link)     Holdings bridge
+   (assistant-kit)   travel__, assistant__,     money__*                   holdings__ask → Tax's
+   tax, insurance,   mail__, calendar__          GET/POST /money/api/        /tax/api/holdings-agent-task
+   recipes, media                                link/assistant
 
   SHARED PROXY  →  https://tax-ten-mu.vercel.app
+    /api/assistant     the one assistant (tool loop, proposals, execute, undo)
+    /api/mcp           the same tools for the claude.ai "My Apps" connector
     /api/firestore     reads + guardrailed writes (holds the Firebase Admin service account)
-    /api/gemini        reasoning (holds the Gemini key — apps never hold it)
-    /api/agent-config  central data-model registry (what each agent knows about each app)
-    /api/agent-task    the GENERIC sub-agent (for plain-CRUD apps), ?app=<id>
+    /api/gemini        model calls for apps that still use Gemini (holds the Gemini key)
+    /api/agent-config  central registry (what the assistant knows about each app)
     /api/custom-token  mint a Firebase custom token for client-auth apps (Travel SSO)
 ```
 
 **Three layers, deliberately separated:**
 | Layer | Lives | One or many |
 |---|---|---|
-| Data | Each app's Firestore (`hp_`/`wf_`/`tx_`/`ins_`) | per app |
-| Business logic | Each app (server actions / its own sub-agent endpoint) | per app |
-| The agent brain | One shared `<app-agent>` web component, embedded everywhere | ONE |
+| Data | Each app's Firestore (`hp_`/`wf_`/`tx_`/`ins_`/`rcp_`/`md_`), Money's Postgres | per app |
+| Business logic | Each app (its write cores, exposed as assistant tools) | per app |
+| The assistant | One assistant in the proxy; `<app-agent>` is its chat panel everywhere | ONE |
 
 ---
 
@@ -46,7 +55,8 @@ Canonical copy lives in `launcher-site`; an identical copy is committed into eac
 
 - **Firebase project:** `travel-companion-23697` (ALL apps share it). Owner UID: `WtoffYfQTdQveyKzJnc5XRIqYRA2`.
 - **Shared proxy:** `https://tax-ten-mu.vercel.app` (endpoints above). Owned by the launcher session (`~/launcher-proxy`). Apps call it; they never hold the Gemini key or the service account.
-- **Agent bundle:** `https://launcher-site-nu.vercel.app/app-agent.js` — the `<app-agent>` web component. Embed it; never fork it. (It also floats the shared **🏠 Portal** + **Agent** buttons on every app — don't re-add them.)
+- **Agent bundle:** `https://launcher-site-nu.vercel.app/app-agent.js` — the `<app-agent>` web component. Embed it; never fork it. (It also floats the shared **Apps** + **Agent** buttons on every app — don't re-add them.)
+- **Suite menu:** `https://daniellevy.app/suite/menu.js` — one swipe-in drawer listing the launcher and every app (2026-11-17). `app-agent.js` loads it in every app and its bottom-left **Apps** button (formerly 🏠 Portal) opens it; a swipe in from the left edge opens it too. It lists the app's own top-bar sections (`.ds-nav-links a`, or any `[data-suite-section]` link or button) above the apps, so an app's ☰ should call `window.SuiteMenu.open()` (falling back to its own drawer). Apps without `<app-agent>` add `<script src="https://daniellevy.app/suite/menu.js?v=1" defer>` to their root layout. On a computer (900px and wider) the same script also shows a thin side bar of app icons down the left edge (Maurice's style; the page gets a 56px left margin; the agent's Apps button steps aside). Turn it off for a page with `SuiteMenuConfig.rail = false`; keep any fixed, full-width element clear of the left 56px when it's on (`html.sm-rail-on`).
 - **Design system:** `https://launcher-site-nu.vercel.app/design-tokens.css` + **`DESIGN-SYSTEM.md`** — the single source of truth for the suite's look (dark-first Inter palette, rounded cards, top-bar→hamburger nav). Every app `@import`s the tokens and references the vars; never hardcode colors/fonts/spacing or fork the token file. See DESIGN-SYSTEM.md to adopt.
 - **Auth model:** all apps authenticate the same Firebase user. Cookie apps mint a `__session` cookie from an ID token; the client-auth app (Travel) uses client-side Firebase persistence.
 
@@ -98,114 +108,126 @@ sign-in page in between:
   signed in. Travel sign-out signs the suite out too.
 - Server checks are unchanged: tokens and cookies are verified by the Admin SDK, and Firestore rules /
   proxy `ALLOWED_UIDS` still gate every read and write.
-- **Not covered:** Money keeps its own password + 2-step sign-in; Siddur has no sign-in.
+- **Not covered:** Money signs in with the launcher's Google account plus its own authenticator code
+  (password kept as a backup); Siddur has no sign-in.
 
-### 3d. In-app agent — REQUIRED (each app gets its own agent)
-In your root layout, mount the shared component scoped to your app:
+### 3d. In-app assistant panel — REQUIRED
+In your root layout, mount the shared component scoped to your app. It is the same one assistant
+everywhere; the scope only tells it which app you're in.
 - **Cookie apps:** add `GET /api/agent-token` (reads `__session` cookie → `adminAuth().createCustomToken(uid)`
   → `{ ok, token }`, exempted in middleware) and mount `<AgentEmbed scope="X" />` which loads the bundle +
   mounts `<app-agent scope="X" token-endpoint="/api/agent-token">`.
 - **Travel:** `AgentEmbed` exposes `window.appAgentGetToken = () => auth.currentUser.getIdToken()` and
   mounts `<app-agent scope="travel">` (no token-endpoint).
+- A page can say what's on screen with `<app-agent context="…">` (Travel: the open trip); `?assistant=open`
+  opens the panel on load. Apps have no chat of their own (Money keeps its own chat for edits only).
 
-### 3e. Sub-agent (`POST /api/agent-task`) — ONLY IF your app has business-logic writes
-Plain-CRUD apps use the shared GENERIC sub-agent on the proxy (nothing to build). Build your OWN
-`/api/agent-task` **only** when a write needs your app's own logic/side-effects (e.g. Holdings
-`createEntity` runs a compliance rule-engine; Tax charity-pledge/K-1 creates set `holderUserIds`/
-`visibility`). See §4 for the contract; **Holdings' `lib/agent/holdings-subagent.ts` is the reference
-implementation.** Extract the create core so the web form and the sub-agent share ONE code path — never
-reimplement business logic. Report the deployed URL to the launcher session to register as `subAgentUrl`.
+### 3e. Assistant tools — REQUIRED for every app the assistant can change
+The assistant reaches an app ONLY through typed tools (`<app>__<tool>`). Four kinds:
+- **App tool route (preferred):** `GET/POST /api/assistant` (Insurance: `/api/assistant-tools`) built with
+  `@daniellevy/assistant-kit` (`defineTool`, `createAssistantRoutes`; contract v1: GET manifest, POST call /
+  execute). Tools live in `lib/assistant/tools.ts`: zod schemas next to the app's write cores, so the
+  manifest can't drift from the code. Registered as `assistantUrl` in the registry. Tax, Insurance,
+  Recipes and Media.
+- **Tools in the proxy:** when the data lives where the proxy can reach it directly (registry
+  `toolsInProxy: true`): Travel (`api/_travel-tools.js`), to-dos / bills / orders (`api/_home-tools.js`),
+  mail and calendar (`api/_mailcal.js`).
+- **Read-only link:** Money (`money__*`, `api/_money-tools.js` → `GET/POST /money/api/link/assistant`,
+  Bearer `MONEY_LINK_TOKEN`, owner only). Reads only; edits stay in Money's own chat.
+- **Bridge (legacy, Holdings only):** `holdings__ask` sends a sentence to Tax's
+  `/tax/api/holdings-agent-task` (§4) until entities and deals get their own tools.
+
+Rules for every write tool: it only **proposes**; the confirm-card summary comes from the tool's
+`propose`, never the model; confirm tokens are the kit's (bound to uid + app) and nonces burn once in
+the app's `*_agent_nonces` (`v2-` prefix); every write has an `undo` naming its inverse (create ↔
+archive, updates put back `before`) unless its summary says it's permanent, and the app's tests check
+that; a Storage path the assistant passes must be the user's own (`ownPath`). Keep a `probe` on at least
+one read and one write tool; `npm test` runs the kit's conformance checks and the proxy runs them daily.
 
 ### 3f. The "don't break" list
-- `/auth/session`, `/api/agent-token`, `/api/agent-task` must stay **exempt in `middleware.ts`** (they do
-  their own auth). CORS on `/api/agent-task`: `Access-Control-Allow-Origin: *` (the portal calls it cross-origin).
+- `/auth/session`, `/api/agent-token` and your assistant tool route must stay **exempt in `middleware.ts`**
+  (they do their own auth).
 - **No Content-Security-Policy** that blocks loading `launcher-site-nu.vercel.app/app-agent.js` or connecting
   to the proxy / gstatic (Firebase) / identitytoolkit. If you add a CSP, allow those origins.
-- Don't change your production Vercel alias without telling the launcher session (tile URLs + `subAgentUrl`
+- Don't change your production Vercel alias without telling the launcher session (tile URLs + `assistantUrl`
   point at it). Keep the alias **unprotected** (no Vercel Authentication) — the app self-auths via Firebase;
   a Vercel-auth wall breaks cross-origin API calls and the SSO fragment.
-- Never hold the Gemini key or the Firebase service account for agent purposes — reason via `/api/gemini`.
+- Never hold the Firebase service account for the assistant's sake; the assistant reasons in the proxy.
 
 ---
 
-## 4. Sub-agent contract (`POST /api/agent-task`)
-
-**Request** (from the orchestrator): headers `Authorization: Bearer <user Firebase ID token>` (uid-gated to owner).
-```jsonc
-{ "task": "self-contained instruction for THIS app",
-  "intent": "query | mutate",
-  "context": { "userPhrasing": "..." },
-  "execute": null }   // on the 2nd (confirm) call, the proposedAction to perform
-```
-**Response** (report back):
-```jsonc
-{ "ok": true, "app": "<id>", "answer": "natural-language result",
-  "proposedActions": [ { "id":"...", "description":"...", "operation":"insert|update|archive|create…",
-                         "collection":"...", "docId":"...", "parentPath":"...", "payload":{...}, "risk":"low|med|high" } ],
-  "executed": [], "confidence": "high|med|low" }
-```
-**Hard rules:** a mutating request returns `proposedActions` and writes **nothing** — the orchestrator shows
-one confirm card, then re-calls with `execute` set to perform exactly one action. Reads/aggregates answer
-immediately. **Never do arithmetic in an "answer"** — return an `aggregate` instruction and let the backend
-compute it (LLMs are unreliable at math). USD-normalized amount fields for money totals.
+## 4. Legacy sub-agent (`POST /api/agent-task`) — Holdings bridge only
+The old browser orchestrator (`?assistant=v1`) and the per-app sub-agents were removed in 2026-12. One
+sub-agent remains: Tax's `/tax/api/holdings-agent-task` (entities and deals), reached by the
+`holdings__ask` bridge. Request: `Authorization: Bearer <user Firebase ID token>`,
+`{ "task": "…", "intent": "query | mutate", "execute": null | <proposedAction> }`. Response:
+`{ ok, app, answer, proposedActions: [{ id, description, operation, collection, docId, payload,
+confirmToken }], executed, confidence }`. A mutating request writes nothing; the confirm call
+re-sends exactly one signed action. Don't build new sub-agents: add assistant tools (§3e).
 
 ---
 
 ## 5. Conventions (all apps)
-- Collections: `snake_case`, plural, per-app prefix (`hp_` Holdings, `wf_` Travel, `tx_` Tax, `ins_` Insurance). Fields: `camelCase`.
+- Collections: `snake_case`, plural, per-app prefix (`hp_` Holdings, `wf_` Travel, `tx_` Tax, `ins_` Insurance, `rcp_` Recipes, `md_` Media). Fields: `camelCase`.
 - Soft delete: `archivedAt` (ISO or null) — never hard-delete via the agent (`archive`, not `delete`).
 - Money: `number`, USD. Dates: ISO 8601 instant for timestamps, `"YYYY-MM-DD"` for calendar dates. IDs: `randomUUID()`.
 - `createdBy`/`createdAt`/`updatedAt` on records; the app owns access-control fields (members, `holderUserIds`, `visibility`).
 - Proxy write guardrails: `wf_`/`ins_` allow top-level inserts; `hp_`/`tx_` are archive-not-delete and only allow
   agent inserts into append-only subcollections — **top-level `hp_`/`tx_` creates must go through your app's own
-  create logic (a sub-agent create path), not the generic proxy.**
+  create logic (its assistant tools), not the generic proxy.**
 
 ---
 
 ## 6. Division of labor
-- **Launcher session (me):** the `<app-agent>` component + orchestrator; the shared proxy (all its endpoints);
-  the central registry; SSO passthrough on the portal; registering each app's `subAgentUrl`.
-- **Each app session:** upholds §3 for its app; owns its data + business logic; builds its own `/api/agent-task`
-  only when it has business-logic writes; keeps the registry entry accurate when its schema changes.
+- **Launcher session:** the `<app-agent>` panel; the shared proxy (the assistant, its in-proxy tools, all
+  endpoints); the central registry; SSO on the launcher; registering each app's `assistantUrl`.
+- **Each app session:** upholds §3 for its app; owns its data, write cores and assistant tools; keeps the
+  registry entry accurate when its schema changes.
 
 ---
 
 ## 7. Per-app status (update as things land)
 
-| Contract item | Holdings | Travel (Wayfare) | Tax | Insurance |
-|---|---|---|---|---|
-| In registry / data model | ✅ | ✅ | ✅ | ✅ |
-| `/auth/session` (cookie) | ✅ | n/a (client auth) | ✅ | ✅ |
-| SSO handoff receiver | ✅ cookie | ✅ custom-token | ✅ cookie | ✅ cookie |
-| Unified domain (basePath, same-origin `/<app>`) | ✅ `/holdings` | ✅ `/travel` | ✅ `/tax` | ✅ `/insurance` |
-| Portal SSO verified end-to-end (2026-08-11) | ✅ | ✅ | ✅ | ✅ |
-| `/api/agent-token` | ✅ | n/a (client getter) | ✅ | ✅ |
-| In-app `<AgentEmbed>` | ✅ | ✅ | ✅ | ✅ |
-| Own `/api/agent-task` sub-agent | ✅ (createEntity + compliance) | generic proxy, reads trip tree (§7a) | ✅ (own endpoint; charity-pledge creates) | generic proxy |
-| Doc-upload → create | ✅ entities | ✅ (wf_ inserts) | ✅ (pledges via its sub-agent) | ✅ (ins_ inserts) |
+| Contract item | Tax (+ Entities & Deals) | Travel (Wayfare) | Insurance | Recipes | Media | Money |
+|---|---|---|---|---|---|---|
+| In registry | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (tools only) |
+| Sign-in | ✅ cookie | ✅ client auth | ✅ cookie | ✅ cookie | ✅ cookie | own (Google + code) |
+| Same site (basePath) | ✅ `/tax` | ✅ `/travel` | ✅ `/insurance` | ✅ `/recipes` | ✅ `/media` | ✅ `/money` |
+| In-app `<AgentEmbed>` | ✅ | ✅ | ✅ | ✅ | ✅ | own chat (edits) |
+| Assistant tools | ✅ `/tax/api/assistant` + `holdings__ask` | ✅ in proxy | ✅ `/api/assistant-tools` | ✅ `/api/assistant` | ✅ `/api/assistant` | ✅ read-only link |
+| Contract copy checked in CI | ✅ | ✅ | ✅ | ✅ | ✅ | n/a |
 
-Charity is owned solely by **Tax** (`tx_charity_pledges`); Holdings is retiring its charity feature — route all charity to Tax.
+Charity is owned solely by **Tax** (`tx_charity_pledges`, `tx_donations`); the family's ledger (`fc_`) is a
+separate launcher page and Tax never reads or writes it.
 
 ### 7b. Unified domain (Next.js Multi-Zones) — landed 2026-08-11
-All 4 apps are served **same-origin** under the launcher: `launcher-site-nu.vercel.app/{holdings,travel,tax,insurance}`. Each app sets `basePath` in `next.config` + a `lib/base-path.ts` (`api()` helper); the launcher `vercel.json` rewrites `/<app>/:path*` → the app's deploy. Bare app URLs now 404 (expected). This is what makes SSO clean (same origin) and fixes mobile sign-in (no cross-site storage partitioning). **basePath rules every app must keep:** (1) middleware `nextUrl.pathname` is basePath-STRIPPED and Next re-adds basePath on redirects — never prefix `BASE` in middleware (→ `/app/app/…` 404); (2) `fetch()` is NOT auto-prefixed — wrap same-app fetches in `api()`; (3) AuthHandoff post-login redirect must re-prepend basePath and special-case root (`api('/')` = `/app/` trailing-slash 404s → send root to BASE); (4) `__session` cookie `path=/<app>` (+ matching `clearSession` delete). **Model:** suite standard is the alias `gemini-flash-latest` (off deprecated `gemini-2.5-flash`); proxy `GEMINI_MODEL` env decides — apps route model-less through `/api/gemini` or use `process.env.GEMINI_MODEL || 'gemini-flash-latest'`. The shared `app-agent.js` injects a 🏠 Portal button in every app (hidden only on the launcher, `scope="all"`).
+All 4 apps are served **same-origin** under the launcher: `launcher-site-nu.vercel.app/{holdings,travel,tax,insurance}`. Each app sets `basePath` in `next.config` + a `lib/base-path.ts` (`api()` helper); the launcher `vercel.json` rewrites `/<app>/:path*` → the app's deploy. Bare app URLs now 404 (expected). This is what makes SSO clean (same origin) and fixes mobile sign-in (no cross-site storage partitioning). **basePath rules every app must keep:** (1) middleware `nextUrl.pathname` is basePath-STRIPPED and Next re-adds basePath on redirects — never prefix `BASE` in middleware (→ `/app/app/…` 404); (2) `fetch()` is NOT auto-prefixed — wrap same-app fetches in `api()`; (3) AuthHandoff post-login redirect must re-prepend basePath and special-case root (`api('/')` = `/app/` trailing-slash 404s → send root to BASE); (4) `__session` cookie `path=/<app>` (+ matching `clearSession` delete). **Model:** suite standard is the alias `gemini-flash-latest` (off deprecated `gemini-2.5-flash`); proxy `GEMINI_MODEL` env decides — apps route model-less through `/api/gemini` or use `process.env.GEMINI_MODEL || 'gemini-flash-latest'`. The shared `app-agent.js` injects an Apps button (formerly 🏠 Portal; it opens the suite menu) in every app (hidden only on the launcher, `scope="all"`).
 
-Reference implementation for a full app sub-agent: **Holdings** —
-`lib/agent/holdings-subagent.ts`, `app/api/agent-task/route.ts`, `lib/entities/create-entity-core.ts`.
 
 ### 7a. Travel (Wayfare) — the proxy reads the canonical trip tree (2026-10-23)
-Travel keeps using the generic sub-agent (no own `/api/agent-task`). The proxy's `api/_travel.js` maps the registry names onto Wayfare's real storage, so the agent sees and edits exactly what the app shows — **including trips shared with you** (`memberUids` contains your uid):
+The proxy's `api/_travel.js` maps the registry names onto Wayfare's real storage, so the agent sees and edits exactly what the app shows — **including trips shared with you** (`memberUids` contains your uid):
 - `wf_trips` → `trips/{tripId}` (`{ownerUid, memberUids[], updatedAt, data}`); `wf_destinations|wf_itinerary_items|wf_expenses|wf_photo_albums` → `trips/{tripId}/destinations|itinerary|expenses|photoAlbums/{id}` (`{updatedAt, data}`). Inserts must carry the `tripId` of a trip you're a member of.
 - User-global tables stay at `users/{uid}/wf_documents|wf_resources|wf_resource_links|wf_people|wf_settlements`.
 - **Remove = the app's own delete, not `archivedAt`** (Wayfare ignores `archivedAt`): the proxy writes a tombstone (`trips/{tripId}/deletions/{table}__{id}` or `users/{uid}/wf_deletions/...`, `{table,rowId,deletedAt}` + a `snapshot` of the removed data for recovery) and removes the doc; every member's app applies it on sync. Only a trip's owner can remove a shared trip. `delete` is refused.
-- Splits/balances: `computeBalances` (`api/agent-task.js`) reads expenses from the tree, so balances work on shared trips too. `wf_people`/`wf_settlements` are still per-user.
+- Splits/balances: `travel__trip_balances` (`api/_travel-tools.js`) reads expenses from the tree, so balances work on shared trips too. `wf_people`/`wf_settlements` are still per-user.
 - The old one-way `users/{uid}/wf_expenses` mirror is no longer read by the proxy.
 - If Wayfare's storage layout changes (`src/lib/sync/engine.ts` TRIP_CHILDREN/USER_TABLES), update `api/_travel.js` in the same change.
+- **The one suite assistant (2026-11-29)** reaches Travel through typed tools that run in the proxy, `api/_travel-tools.js` (`travel__list_trips`, `get_trip`, `add_itinerary_item`, `add_expense`, `add_todo`, `add_recommendation`, `save_document`, `update_record`, `remove_record`, …; registry `toolsInProxy: true`), on top of `_travel.js`. Times are given as local wall time + IANA zone and converted to UTC in code. Travel's own Assistant chat was replaced by that assistant; a trip page tells it which trip is open (`<app-agent context="…">`, `SuiteAssistantContext`).
+
+### 7c. Holdings folded into Tax (2026-11)
+Holdings' pages now live in the Tax app; the `hp_` data, Storage paths and Firebase rules did not move or change.
+- Pages: `/tax/entities`, `/tax/filings/...`, `/tax/investments`, `/tax/trash`, `/tax/files/{id}/edit|download`. Entity, deal and personal-asset files show in Tax Documents. Personal-asset values live in Money (`/money/assets`).
+- Old `/holdings/*` addresses forward to the matching Tax page (launcher-site `vercel.json` redirects); `/holdings/api/link/*` is rewritten to Tax.
+- The registry keeps a `holdings` entry (the assistant still routes entity and deal questions to it); its `subAgentUrl` is Tax's `/tax/api/holdings-agent-task` (the `holdings__ask` bridge, §4).
+- The Money link is `GET /tax/api/link/{entities,investments,assets}` with `HOLDINGS_LINK_TOKEN` (same value on the Tax and Money deployments).
+- The launcher tile and suite menu entry with id `holdings` are named "Entities & Deals" and open `/tax/entities`.
+- The holdings-portal deployment stays up, unlinked, until it is retired. Wherever this file says "Holdings" as a separate app, read it as these pages inside Tax.
 
 ---
 
 ## 8. When you change something — checklist
-- Changed your **data model**? → update the registry entry (`_registry.js`) so the agent stays accurate.
-- Added a **business-logic create**? → put it in a shared core, expose it via your `/api/agent-task`, report the URL.
-- Changed your **Vercel alias** or added a **CSP**? → tell the launcher session; update tile URL / `subAgentUrl` / CSP allowances.
-- Touched `/auth/session`, `/api/agent-token`, `middleware.ts`, or the root layout? → re-verify SSO + the in-app agent still work.
-- Update this file (§7 status + any changed contract) in the same change, in every repo.
+- Changed your **data model**? → update the registry entry (`_registry.js`) so the assistant stays accurate.
+- Added a **write**? → put it in a shared core and expose it as an assistant tool with an `undo`.
+- Changed your **Vercel alias** or added a **CSP**? → tell the launcher session; update tile URL / `assistantUrl` / CSP allowances.
+- Touched `/auth/session`, `/api/agent-token`, `middleware.ts`, or the root layout? → re-verify SSO + the in-app assistant still work.
+- Changed the contract or `auth-handoff.tsx`? → edit the master in assistant-kit `suite/`, then `--fix` every repo (top of this file).

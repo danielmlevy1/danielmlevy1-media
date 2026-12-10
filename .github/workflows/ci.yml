@@ -15,3 +15,11 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm test
+
+  # The suite's shared files (LAUNCHER-INTEGRATION.md, auth-handoff.tsx) must match
+  # the master copies in danielmlevy1/assistant-kit (suite/). See suite/README.md there.
+  shared-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://raw.githubusercontent.com/danielmlevy1/assistant-kit/main/suite/check-shared.sh | bash
