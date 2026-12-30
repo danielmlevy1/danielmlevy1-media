@@ -13,7 +13,8 @@
 import { z } from "zod";
 import { MEDIA_STATUSES, MEDIA_TYPES } from "@/lib/firestore/types";
 import type { CatalogEntry } from "@/lib/lookup/catalog";
-import { titleKey, type NewItemInput } from "@/lib/media/item-write";
+import type { NewItemInput } from "@/lib/media/item-write";
+import { titleKey } from "@/lib/media/title"; // not item-write: the import page runs this in the browser
 import { isRealDate } from "@/lib/dates";
 
 const date = z.string().refine(isRealDate, "must be a real date (YYYY-MM-DD)");

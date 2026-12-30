@@ -39,6 +39,9 @@ export function localToday(now = new Date()): string {
 export { STATUS_LABEL, TYPE_LABEL } from "@/lib/media/labels";
 import { STATUS_LABEL } from "@/lib/media/labels";
 import { isRealDate } from "@/lib/dates";
+import { titleKey } from "@/lib/media/title";
+
+export { titleKey };
 
 // -----------------------------------------------------------------------------
 // Inputs
@@ -163,23 +166,6 @@ function applyStatusRules(next: MediaItem, prev: MediaItem | null, explicit: Ite
 // -----------------------------------------------------------------------------
 // Pure planners
 // -----------------------------------------------------------------------------
-
-/**
- * Lowercased title with punctuation, accents, Hebrew vowel points and leading
- * articles dropped. Letters of every alphabet stay, and a title with nothing
- * left ("???") keeps its own text, so two different titles never share a key.
- */
-export function titleKey(title: string): string {
-  const key = title
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .replace(/^(the|a|an) /, "")
-    .trim();
-  return key || title.trim().toLowerCase();
-}
 
 /** True when two items carry the same TMDB / TVmaze / IMDb / Open Library id. */
 export function sharesCatalogId(e: ExternalIds, ids: ExternalIds): boolean {
