@@ -87,10 +87,23 @@ beforeEach(() => {
 });
 
 describe("media manifest", () => {
-  it("passes the conformance runner without writing", async () => {
-    const r = await runConformance({ url: URL_, token: "t", fetch: handlerFetch(app()) });
+  it("passes the conformance runner, with every write tried, without writing", async () => {
+    seed("s1", { type: "show", title: "Severance" });
+    seed("x1", { title: "Old one", archivedAt: "2026-11-02T00:00:00Z" });
+    const before = JSON.stringify([...store]);
+    const r = await runConformance({
+      url: URL_, token: "t", fetch: handlerFetch(app()),
+      writeInputs: {
+        add_to_list: { type: "movie", title: "Arrival", year: 2016 },
+        update_item: { itemId: "m1", notes: "Rewatch" },
+        set_progress: { itemId: "s1", season: 1, episode: 4 },
+        mark_finished: { itemId: "m2", rating: 5 },
+        archive_item: { itemId: "m1" },
+        restore_item: { itemId: "x1" },
+      },
+    });
     expect(r.checks.filter((c) => !c.ok)).toEqual([]);
-    expect(store.size).toBe(3);
+    expect(JSON.stringify([...store])).toBe(before);
   });
 
   it("marks every write tool undoable and exposes no internal collections", () => {
