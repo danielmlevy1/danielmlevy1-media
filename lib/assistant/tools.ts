@@ -32,6 +32,7 @@ import {
 import { entryToInput, fetchDetails, imdbUrl, LookupError, searchCatalog } from "@/lib/lookup/catalog";
 import type { MediaItem } from "@/lib/firestore/types";
 import { progressLabel } from "@/lib/media/labels";
+import { isRealDate } from "@/lib/dates";
 
 // -----------------------------------------------------------------------------
 // Shared schemas and helpers
@@ -40,7 +41,7 @@ import { progressLabel } from "@/lib/media/labels";
 const itemId = z.string().min(1).describe("Item id, from search_list or get_item. Never invent one.");
 const type = z.enum(["movie", "show", "book"]);
 const status = z.enum(["want", "in_progress", "finished", "dropped"]).describe("want = on the to-watch/to-read list; in_progress = watching/reading now; finished; dropped = gave up.");
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD").refine(isRealDate, "not a real date");
 const rating = z.number().int().min(1).max(5).describe("Whole stars, 1 to 5.");
 const progress = z
   .object({

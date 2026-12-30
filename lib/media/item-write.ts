@@ -38,6 +38,7 @@ export function localToday(now = new Date()): string {
 
 export { STATUS_LABEL, TYPE_LABEL } from "@/lib/media/labels";
 import { STATUS_LABEL } from "@/lib/media/labels";
+import { isRealDate } from "@/lib/dates";
 
 // -----------------------------------------------------------------------------
 // Inputs
@@ -106,7 +107,6 @@ type Result = { ok: true; id: string } | { ok: false; errors: string[] };
 // Validation helpers
 // -----------------------------------------------------------------------------
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const clean = (s: string | null | undefined) => (typeof s === "string" && s.trim() ? s.trim() : null);
 const cleanTags = (t: string[] | undefined) =>
   [...new Set((t ?? []).map((x) => x.trim()).filter(Boolean))];
@@ -146,7 +146,7 @@ function ratingErrors(r: number | null | undefined): string[] {
 
 function dateErrors(label: string, d: string | null | undefined): string[] {
   if (d === null || d === undefined) return [];
-  return DATE.test(d) ? [] : [`${label} must be YYYY-MM-DD.`];
+  return isRealDate(d) ? [] : [`${label} must be a real date (YYYY-MM-DD).`];
 }
 
 /** Apply the status rules to a merged item: stamps dates and promotes want → in_progress. */
@@ -164,16 +164,21 @@ function applyStatusRules(next: MediaItem, prev: MediaItem | null, explicit: Ite
 // Pure planners
 // -----------------------------------------------------------------------------
 
-/** Lowercased title with punctuation and leading articles dropped. */
+/**
+ * Lowercased title with punctuation, accents, Hebrew vowel points and leading
+ * articles dropped. Letters of every alphabet stay, and a title with nothing
+ * left ("???") keeps its own text, so two different titles never share a key.
+ */
 export function titleKey(title: string): string {
-  return title
+  const key = title
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
     .replace(/^(the|a|an) /, "")
-    .replace(/\s+/g, " ")
     .trim();
+  return key || title.trim().toLowerCase();
 }
 
 /** True when two items carry the same TMDB / TVmaze / IMDb / Open Library id. */
@@ -209,7 +214,7 @@ export function planNewItem(input: NewItemInput, existing: MediaItem[], ctx: { i
   errors.push(...progressErrors(input.type, progress), ...ratingErrors(input.rating));
   for (const k of ["startedAt", "finishedAt"] as const) {
     const v = input[k];
-    if (v != null && !DATE.test(v)) errors.push(`${k} must be YYYY-MM-DD.`);
+    if (v != null && !isRealDate(v)) errors.push(`${k} must be a real date (YYYY-MM-DD).`);
   }
   if (errors.length) return { ok: false, errors };
 

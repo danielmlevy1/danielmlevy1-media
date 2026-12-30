@@ -95,3 +95,16 @@ describe("pickMatch for books", () => {
     expect(pickMatch({ title: "Night", creator: "Ezra Klein & Joe Posner" }, [night("Joe Posner")])).not.toBeNull();
   });
 });
+
+describe("import in Hebrew and with real dates", () => {
+  it("picks the exact Hebrew title, not the first result", () => {
+    const e = (title: string) => ({ type: "book", title, year: null, creator: null }) as unknown as Parameters<typeof pickMatch>[1][number];
+    expect(pickMatch({ title: "שלום עולם" }, [e("ספר אחר"), e("שָׁלוֹם עוֹלָם")])?.title).toBe("שָׁלוֹם עוֹלָם");
+  });
+
+  it("names the row whose date doesn't exist", () => {
+    const r = parseImport(JSON.stringify([{ type: "movie", title: "X", finishedAt: "2027-02-30" }]));
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.errors[0]).toMatch(/Item 1: finishedAt/);
+  });
+});

@@ -110,3 +110,32 @@ describe("helpers", () => {
     expect(localToday(new Date("2026-11-14T03:00:00Z"))).toBe("2026-11-13");
   });
 });
+
+describe("titles in other alphabets, and real dates", () => {
+  const book = (title: string) => {
+    const r = planNewItem({ type: "book", title }, [], ctx);
+    if (!r.ok) throw new Error("bad fixture");
+    return r.item;
+  };
+
+  it("two different Hebrew books are not the same book", () => {
+    expect(findDuplicate([book("סיפור על אהבה וחושך")], { type: "book", title: "קיצור תולדות האנושות" })).toBeNull();
+    expect(planNewItem({ type: "book", title: "קיצור תולדות האנושות" }, [book("סיפור על אהבה וחושך")], ctx).ok).toBe(true);
+  });
+
+  it("the same Hebrew book with vowel points is", () => {
+    expect(findDuplicate([book("סיפור על אהבה")], { type: "book", title: "סִפּוּר עַל אַהֲבָה" })).toBeNull(); // spelled differently
+    expect(findDuplicate([book("שלום עולם")], { type: "book", title: "שָׁלוֹם עוֹלָם" })?.title).toBe("שלום עולם");
+  });
+
+  it("titles with only punctuation match only themselves", () => {
+    expect(titleKey("???")).not.toBe(titleKey("!!!"));
+    expect(titleKey("???")).toBe(titleKey(" ??? "));
+  });
+
+  it("refuses February 30, accepts February 29 in a leap year", () => {
+    expect(planNewItem({ type: "movie", title: "X", finishedAt: "2027-02-30" }, [], ctx).ok).toBe(false);
+    expect(planNewItem({ type: "movie", title: "X", finishedAt: "2028-02-29" }, [], ctx).ok).toBe(true);
+    expect(planChanges(item(), { startedAt: "2027-02-29" }, "2027-03-01").ok).toBe(false);
+  });
+});
