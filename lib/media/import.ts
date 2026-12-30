@@ -14,8 +14,10 @@ import { z } from "zod";
 import { MEDIA_STATUSES, MEDIA_TYPES } from "@/lib/firestore/types";
 import type { CatalogEntry } from "@/lib/lookup/catalog";
 import type { NewItemInput } from "@/lib/media/item-write";
+import { titleKey } from "@/lib/media/title"; // not item-write: the import page runs this in the browser
+import { isRealDate } from "@/lib/dates";
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.string().refine(isRealDate, "must be a real date (YYYY-MM-DD)");
 
 export const ImportRowSchema = z.object({
   type: z.enum(MEDIA_TYPES as unknown as ["movie", "show", "book"]),
@@ -56,12 +58,9 @@ export function parseImport(text: string): { ok: true; rows: ImportRow[] } | { o
   return errors.length ? { ok: false, errors } : { ok: true, rows };
 }
 
-const norm = (s: string) =>
-  s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").replace(/^(the|a|an) /, "").trim();
-
 /** Last word of each name ("Henry David Thoreau" → "thoreau"). */
 const surnames = (creator: string) =>
-  creator.split(/,|&| and /).map((n) => norm(n).split(" ").pop() ?? "").filter((x) => x.length > 1);
+  creator.split(/,|&| and /).map((n) => titleKey(n).split(" ").pop() ?? "").filter((x) => x.length > 1);
 
 /**
  * Best search result for a row. With a year, only a result within a year of
@@ -71,7 +70,7 @@ const surnames = (creator: string) =>
  * No acceptable result → null, and the row is added / left as typed.
  */
 export function pickMatch(row: Pick<ImportRow, "title" | "year"> & { creator?: string | null }, results: CatalogEntry[]): CatalogEntry | null {
-  const t = norm(row.title);
+  const t = titleKey(row.title);
   const yearOk = (e: CatalogEntry) => !row.year || !e.year || Math.abs(e.year - row.year) <= 1;
   const want = row.creator ? surnames(row.creator) : [];
   const authorOk = (e: CatalogEntry) => {
@@ -82,8 +81,8 @@ export function pickMatch(row: Pick<ImportRow, "title" | "year"> & { creator?: s
   };
   const candidates = results.filter((e) => yearOk(e) && authorOk(e));
   return (
-    candidates.find((e) => norm(e.title) === t && e.year === row.year) ??
-    candidates.find((e) => norm(e.title) === t) ??
+    candidates.find((e) => titleKey(e.title) === t && e.year === row.year) ??
+    candidates.find((e) => titleKey(e.title) === t) ??
     (row.year ? candidates.find((e) => e.year === row.year) : undefined) ??
     candidates[0] ??
     null

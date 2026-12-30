@@ -36,6 +36,8 @@ Types: `lib/firestore/types.ts`. Readers go through `normalizeItem`
 ## Write rules (all in `lib/media/item-write.ts`; every writer uses it)
 - Moving to in_progress stamps `startedAt`, to finished stamps `finishedAt`,
   each only if empty and not given explicitly. Dates are New York days.
+- Dates must exist (no February 30): `isRealDate` in `lib/dates.ts`.
+- `titleKey` keeps letters of every alphabet (Hebrew vowel points ignored).
 - Progress on a "want" item moves it to in_progress.
 - Progress must fit the type: season/episode (show), page/percent (book), none (movie).
 - Rating is a whole 1–5 or null.
