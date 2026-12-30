@@ -11,7 +11,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@daniellevy/assistant-kit": "https://codeload.github.com/danielmlevy1/assistant-kit/tar.gz/069215a93521329227e5db88390c7130168314b8",
+    "@daniellevy/assistant-kit": "https://codeload.github.com/danielmlevy1/assistant-kit/tar.gz/a85c37243f3409b0466cd07bd4978a95a0eb52a2",
     "firebase": "^12.15.0",
     "firebase-admin": "^14.1.0",
     "next": "^15.1.0",
