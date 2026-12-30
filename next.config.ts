@@ -9,7 +9,7 @@ const config: NextConfig = {
   // firebase-admin pulls in ESM-only `jose`; keep it out of the bundle.
   serverExternalPackages: ["firebase-admin"],
   experimental: {
-    serverActions: { allowedOrigins: ["localhost:3095", "daniellevy.app"] },
+    serverActions: { allowedOrigins: ["localhost:3095", "daniellevy.app", "samwise.run", "www.samwise.run"] },
   },
 };
 
